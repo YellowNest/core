@@ -4,7 +4,7 @@ from collections.abc import Generator
 from http import HTTPStatus
 import os
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from aiohasupervisor import SupervisorError
 from aiohasupervisor.models import (
@@ -1512,25 +1512,22 @@ async def test_supervisor_issue_app_port_conflict_repair_flow_menu(
     )
 
 
-@pytest.mark.parametrize(
-    "all_setup_requests", [{"include_addons": True}], indirect=True
-)
-@pytest.mark.usefixtures("all_setup_requests")
-async def test_supervisor_issue_detached_addon_removed(
-    hass: HomeAssistant,
+@pytest.fixture
+def app_removal_issue(
     supervisor_client: AsyncMock,
-    hass_client: ClientSessionGenerator,
-    issue_registry: ir.IssueRegistry,
-) -> None:
-    """Test fix flow for supervisor issue."""
+    issue_type: IssueType,
+) -> tuple[UUID, UUID]:
+    """Mock a Supervisor issue with an app removal suggestion."""
+    issue_uuid = uuid4()
+    suggestion_uuid = uuid4()
     mock_resolution_info(
         supervisor_client,
         issues=[
             Issue(
-                type=IssueType.DETACHED_ADDON_REMOVED,
+                type=issue_type,
                 context=ContextType.ADDON,
                 reference="test",
-                uuid=(issue_uuid := uuid4()),
+                uuid=issue_uuid,
                 reference_extra=None,
             ),
         ],
@@ -1540,13 +1537,33 @@ async def test_supervisor_issue_detached_addon_removed(
                     type=SuggestionType.EXECUTE_REMOVE,
                     context=ContextType.ADDON,
                     reference="test",
-                    uuid=(sugg_uuid := uuid4()),
+                    uuid=suggestion_uuid,
                     auto=False,
                     reference_extra=None,
                 ),
             ]
         },
     )
+    return issue_uuid, suggestion_uuid
+
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+async def test_supervisor_issue_app_removal(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    hass_client: ClientSessionGenerator,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+) -> None:
+    """Test cancellation followed by explicitly confirmed app removal."""
+    issue_uuid, sugg_uuid = app_removal_issue
 
     assert await async_setup_component(hass, DOMAIN, {})
 
@@ -1576,7 +1593,13 @@ async def test_supervisor_issue_detached_addon_removed(
         json={"next_step_id": "cancel_app_removal"},
     )
     assert resp.status == HTTPStatus.OK
-    assert (await resp.json())["type"] == "abort"
+    assert await resp.json() == {
+        "type": "abort",
+        "flow_id": flow_id,
+        "handler": "hassio",
+        "reason": "app_removal_cancelled",
+        "description_placeholders": None,
+    }
     assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
     supervisor_client.resolution.apply_suggestion.assert_not_called()
 
@@ -1631,6 +1654,109 @@ async def test_supervisor_issue_detached_addon_removed(
     assert not issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
     supervisor_client.resolution.apply_suggestion.assert_called_once_with(sugg_uuid)
 
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+async def test_supervisor_issue_app_removal_close_confirmation(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    hass_client: ClientSessionGenerator,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+) -> None:
+    """Closing the confirmation must not uninstall the app."""
+    issue_uuid, _ = app_removal_issue
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_client()
+
+    resp = await client.post(
+        "/api/repairs/issues/fix",
+        json={"handler": "hassio", "issue_id": issue_uuid.hex},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    assert data["step_id"] == "app_removal_menu"
+    flow_id = data["flow_id"]
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "addon_execute_remove"},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    assert data["type"] == "form"
+    assert data["step_id"] == "addon_execute_remove"
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.delete(f"/api/repairs/issues/fix/{flow_id}")
+    assert resp.status == HTTPStatus.OK
+
+    # A stale confirmation request must not execute a cancelled flow.
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
+    assert resp.status == HTTPStatus.NOT_FOUND
+    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+async def test_supervisor_issue_app_removal_error(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    hass_client: ClientSessionGenerator,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+) -> None:
+    """A failed uninstall must leave the repair available for retry."""
+    issue_uuid, sugg_uuid = app_removal_issue
+    supervisor_client.resolution.apply_suggestion.side_effect = SupervisorError(
+        "boom"
+    )
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_client()
+
+    resp = await client.post(
+        "/api/repairs/issues/fix",
+        json={"handler": "hassio", "issue_id": issue_uuid.hex},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    assert data["step_id"] == "app_removal_menu"
+    flow_id = data["flow_id"]
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "addon_execute_remove"},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    assert data["type"] == "form"
+    assert data["step_id"] == "addon_execute_remove"
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
+    assert resp.status == HTTPStatus.OK
+    assert await resp.json() == {
+        "type": "abort",
+        "flow_id": flow_id,
+        "handler": "hassio",
+        "reason": "apply_suggestion_fail",
+        "description_placeholders": None,
+    }
+    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
+    supervisor_client.resolution.apply_suggestion.assert_called_once_with(sugg_uuid)
 
 @pytest.mark.parametrize(
     "all_setup_requests", [{"include_addons": True}], indirect=True
@@ -1841,126 +1967,6 @@ async def test_supervisor_issue_deprecated_addon(
             "backup_url": "/config/backup",
             "addon_info": "homeassistant://config/app/test/info",
             "addon_documentation": "homeassistant://config/app/test/documentation",
-        },
-        "last_step": True,
-        "preview": None,
-    }
-
-    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
-
-    assert resp.status == HTTPStatus.OK
-    data = await resp.json()
-
-    flow_id = data["flow_id"]
-    assert data == {
-        "type": "create_entry",
-        "flow_id": flow_id,
-        "handler": "hassio",
-        "description": None,
-        "description_placeholders": None,
-    }
-
-    assert not issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
-    supervisor_client.resolution.apply_suggestion.assert_called_once_with(sugg_uuid)
-
-
-@pytest.mark.parametrize(
-    "all_setup_requests", [{"include_addons": True}], indirect=True
-)
-@pytest.mark.usefixtures("all_setup_requests")
-async def test_supervisor_issue_deprecated_arch_addon(
-    hass: HomeAssistant,
-    supervisor_client: AsyncMock,
-    hass_client: ClientSessionGenerator,
-    issue_registry: ir.IssueRegistry,
-) -> None:
-    """Test fix flow for supervisor issue for add-on with deprecated arch."""
-    mock_resolution_info(
-        supervisor_client,
-        issues=[
-            Issue(
-                type=IssueType.DEPRECATED_ARCH_ADDON,
-                context=ContextType.ADDON,
-                reference="test",
-                uuid=(issue_uuid := uuid4()),
-                reference_extra=None,
-            ),
-        ],
-        suggestions_by_issue={
-            issue_uuid: [
-                Suggestion(
-                    type=SuggestionType.EXECUTE_REMOVE,
-                    context=ContextType.ADDON,
-                    reference="test",
-                    uuid=(sugg_uuid := uuid4()),
-                    auto=False,
-                    reference_extra=None,
-                ),
-            ]
-        },
-    )
-
-    assert await async_setup_component(hass, DOMAIN, {})
-
-    repair_issue = issue_registry.async_get_issue(
-        domain="hassio", issue_id=issue_uuid.hex
-    )
-    assert repair_issue
-
-    client = await hass_client()
-
-    resp = await client.post(
-        "/api/repairs/issues/fix",
-        json={"handler": "hassio", "issue_id": repair_issue.issue_id},
-    )
-
-    assert resp.status == HTTPStatus.OK
-    data = await resp.json()
-
-    flow_id = data["flow_id"]
-    assert data["type"] == "menu"
-    assert data["step_id"] == "app_removal_menu"
-    assert data["menu_options"] == ["addon_execute_remove", "cancel_app_removal"]
-    supervisor_client.resolution.apply_suggestion.assert_not_called()
-
-    resp = await client.post(
-        f"/api/repairs/issues/fix/{flow_id}",
-        json={"next_step_id": "cancel_app_removal"},
-    )
-    assert resp.status == HTTPStatus.OK
-    assert (await resp.json())["type"] == "abort"
-    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
-    supervisor_client.resolution.apply_suggestion.assert_not_called()
-
-    resp = await client.post(
-        "/api/repairs/issues/fix",
-        json={"handler": "hassio", "issue_id": repair_issue.issue_id},
-    )
-    assert resp.status == HTTPStatus.OK
-    flow_id = (await resp.json())["flow_id"]
-
-    resp = await client.post(
-        f"/api/repairs/issues/fix/{flow_id}",
-        json={"next_step_id": "addon_execute_remove"},
-    )
-    assert resp.status == HTTPStatus.OK
-    data = await resp.json()
-    supervisor_client.resolution.apply_suggestion.assert_not_called()
-
-    flow_id = data["flow_id"]
-    assert data == {
-        "type": "form",
-        "flow_id": flow_id,
-        "handler": "hassio",
-        "step_id": "addon_execute_remove",
-        "data_schema": [],
-        "errors": None,
-        "description_placeholders": {
-            "reference": "test",
-            "addon": "test",
-            "help_url": "https://www.home-assistant.io/help/",
-            "community_url": "https://community.home-assistant.io/",
-            "backup_url": "/config/backup",
         },
         "last_step": True,
         "preview": None,
