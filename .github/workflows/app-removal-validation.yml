@@ -1,0 +1,46 @@
+name: App removal repair validation
+on:
+  push:
+    branches:
+      - ci/hassio-app-removal-baseline
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      HASS_CI: "1"
+      PYTHONASYNCIODEBUG: "1"
+      UV_CONCURRENT_BUILDS: "2"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv-python
+        with:
+          python-version: "3.14.10"
+          uv-version: "0.13.10"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bluez ffmpeg libturbojpeg0 libxml2-utils
+      - name: Install test dependencies
+        run: |
+          uv venv --python 3.14.10 .venv
+          source .venv/bin/activate
+          uv pip install -e . -e packages/hassfest -e packages/pytest-homeassistant -r requirements_test.txt -r requirements_all.txt colorlog --config-settings editable_mode=compat
+      - name: Lint and format
+        run: |
+          source .venv/bin/activate
+          python -m ruff check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
+          python -m ruff format --check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
+      - name: Generate translations
+        run: |
+          source .venv/bin/activate
+          python -m script.translations develop --all
+      - name: Run repair regression tests
+        run: |
+          source .venv/bin/activate
+          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar
