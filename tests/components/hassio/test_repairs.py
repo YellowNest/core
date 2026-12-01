@@ -1566,6 +1566,36 @@ async def test_supervisor_issue_detached_addon_removed(
     data = await resp.json()
 
     flow_id = data["flow_id"]
+    assert data["type"] == "menu"
+    assert data["step_id"] == "app_removal_menu"
+    assert data["menu_options"] == ["addon_execute_remove", "cancel_app_removal"]
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "cancel_app_removal"},
+    )
+    assert resp.status == HTTPStatus.OK
+    assert (await resp.json())["type"] == "abort"
+    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        "/api/repairs/issues/fix",
+        json={"handler": "hassio", "issue_id": repair_issue.issue_id},
+    )
+    assert resp.status == HTTPStatus.OK
+    flow_id = (await resp.json())["flow_id"]
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "addon_execute_remove"},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    flow_id = data["flow_id"]
     assert data == {
         "type": "form",
         "flow_id": flow_id,
@@ -1584,7 +1614,7 @@ async def test_supervisor_issue_detached_addon_removed(
         "preview": None,
     }
 
-    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}")
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
 
     assert resp.status == HTTPStatus.OK
     data = await resp.json()
@@ -1766,6 +1796,36 @@ async def test_supervisor_issue_deprecated_addon(
     data = await resp.json()
 
     flow_id = data["flow_id"]
+    assert data["type"] == "menu"
+    assert data["step_id"] == "app_removal_menu"
+    assert data["menu_options"] == ["addon_execute_remove", "cancel_app_removal"]
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "cancel_app_removal"},
+    )
+    assert resp.status == HTTPStatus.OK
+    assert (await resp.json())["type"] == "abort"
+    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        "/api/repairs/issues/fix",
+        json={"handler": "hassio", "issue_id": repair_issue.issue_id},
+    )
+    assert resp.status == HTTPStatus.OK
+    flow_id = (await resp.json())["flow_id"]
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "addon_execute_remove"},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    flow_id = data["flow_id"]
     assert data == {
         "type": "form",
         "flow_id": flow_id,
@@ -1786,7 +1846,7 @@ async def test_supervisor_issue_deprecated_addon(
         "preview": None,
     }
 
-    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}")
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
 
     assert resp.status == HTTPStatus.OK
     data = await resp.json()
@@ -1858,6 +1918,36 @@ async def test_supervisor_issue_deprecated_arch_addon(
     data = await resp.json()
 
     flow_id = data["flow_id"]
+    assert data["type"] == "menu"
+    assert data["step_id"] == "app_removal_menu"
+    assert data["menu_options"] == ["addon_execute_remove", "cancel_app_removal"]
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "cancel_app_removal"},
+    )
+    assert resp.status == HTTPStatus.OK
+    assert (await resp.json())["type"] == "abort"
+    assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    resp = await client.post(
+        "/api/repairs/issues/fix",
+        json={"handler": "hassio", "issue_id": repair_issue.issue_id},
+    )
+    assert resp.status == HTTPStatus.OK
+    flow_id = (await resp.json())["flow_id"]
+
+    resp = await client.post(
+        f"/api/repairs/issues/fix/{flow_id}",
+        json={"next_step_id": "addon_execute_remove"},
+    )
+    assert resp.status == HTTPStatus.OK
+    data = await resp.json()
+    supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+    flow_id = data["flow_id"]
     assert data == {
         "type": "form",
         "flow_id": flow_id,
@@ -1876,7 +1966,7 @@ async def test_supervisor_issue_deprecated_arch_addon(
         "preview": None,
     }
 
-    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}")
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
 
     assert resp.status == HTTPStatus.OK
     data = await resp.json()
