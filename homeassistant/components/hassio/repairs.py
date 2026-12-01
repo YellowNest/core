@@ -114,6 +114,9 @@ class SupervisorIssueRepairFlow(RepairsFlow):
         if len(self._suggestions) > 1:
             return await self.async_step_fix_menu()
 
+        if self._suggestions[0].key == "addon_execute_remove":
+            return await self.async_step_app_removal_menu()
+
         # Always show a form for one suggestion to explain to user what's happening
         return self._async_form_for_suggestion(self._suggestions[0])
 
@@ -126,6 +129,18 @@ class SupervisorIssueRepairFlow(RepairsFlow):
             menu_options=[suggestion.key for suggestion in self._suggestions],
             description_placeholders=self.description_placeholders,
         )
+
+    async def async_step_app_removal_menu(self, _: None = None) -> RepairsFlowResult:
+        """Offer a non-destructive exit before confirming app removal."""
+        return self.async_show_menu(
+            step_id="app_removal_menu",
+            menu_options=["addon_execute_remove", "cancel_app_removal"],
+            description_placeholders=self.description_placeholders,
+        )
+
+    async def async_step_cancel_app_removal(self, _: None = None) -> RepairsFlowResult:
+        """Leave the repair unresolved without removing the app."""
+        return self.async_abort(reason="app_removal_cancelled")
 
     async def _async_step_apply_suggestion(
         self, suggestion: Suggestion, confirmed: bool = False
