@@ -36,6 +36,10 @@ jobs:
           source .venv/bin/activate
           python -m ruff check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
           python -m ruff format --check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
+      - name: Validate repair translations
+        run: |
+          source .venv/bin/activate
+          python -m script.hassfest --action validate --integration-path homeassistant/components/hassio --plugins translations
       - name: Generate translations
         run: |
           source .venv/bin/activate
@@ -43,4 +47,4 @@ jobs:
       - name: Run repair regression tests
         run: |
           source .venv/bin/activate
-          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar
+          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar --cov=homeassistant.components.hassio.repairs --cov-report=term-missing
