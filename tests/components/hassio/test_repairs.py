@@ -1721,9 +1721,7 @@ async def test_supervisor_issue_app_removal_error(
 ) -> None:
     """A failed uninstall must leave the repair available for retry."""
     issue_uuid, sugg_uuid = app_removal_issue
-    supervisor_client.resolution.apply_suggestion.side_effect = SupervisorError(
-        "boom"
-    )
+    supervisor_client.resolution.apply_suggestion.side_effect = SupervisorError("boom")
     assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client()
 
@@ -1757,6 +1755,7 @@ async def test_supervisor_issue_app_removal_error(
     }
     assert issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
     supervisor_client.resolution.apply_suggestion.assert_called_once_with(sugg_uuid)
+
 
 @pytest.mark.parametrize(
     "all_setup_requests", [{"include_addons": True}], indirect=True
