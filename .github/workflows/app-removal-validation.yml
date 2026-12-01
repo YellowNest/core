@@ -47,4 +47,8 @@ jobs:
       - name: Run repair regression tests
         run: |
           source .venv/bin/activate
-          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar --cov=homeassistant.components.hassio.repairs --cov-report=term-missing
+          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar --cov=homeassistant/components/hassio --cov-report=
+      - name: Report repair code coverage
+        run: |
+          source .venv/bin/activate
+          python -m coverage report --include=homeassistant/components/hassio/repairs.py --show-missing
