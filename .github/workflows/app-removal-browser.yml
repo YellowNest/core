@@ -1,0 +1,181 @@
+name: App removal browser validation
+on:
+  push:
+    branches:
+      - ci/hassio-app-removal-visual
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      HASS_CI: "1"
+      UV_CONCURRENT_BUILDS: "2"
+      PYTHONASYNCIODEBUG: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv-python
+        with:
+          python-version: "3.14.10"
+          uv-version: "0.13.10"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bluez ffmpeg libturbojpeg0 libxml2-utils
+      - name: Install Core and browser test dependencies
+        run: |
+          uv venv --python 3.14.10 .venv
+          source .venv/bin/activate
+          uv pip install -e . -e packages/hassfest -e packages/pytest-homeassistant -r requirements_test.txt -r requirements_all.txt colorlog --config-settings editable_mode=compat
+          uv pip install playwright==1.59.0
+          python -m playwright install --with-deps chromium
+      - name: Generate the branch translations
+        run: |
+          source .venv/bin/activate
+          python -m script.hassfest --action validate --integration-path homeassistant/components/hassio --plugins translations
+          python -m script.translations develop --all
+      - name: Exercise actual Core repair API in the bundled frontend
+        run: |
+          source .venv/bin/activate
+          mkdir -p browser-evidence
+          cat > tests/components/hassio/test_app_removal_browser_ci.py <<'PY'
+          """CI-only browser integration: real Core and frontend, fake Supervisor."""
+          import json
+          from pathlib import Path
+          from unittest.mock import patch
+
+          from aiohasupervisor.models import IssueType
+          from playwright.async_api import async_playwright, expect
+          import pytest
+
+          from homeassistant.setup import async_setup_component
+          from .test_repairs import app_removal_issue, fixture_supervisor_environ
+
+          @pytest.mark.parametrize("all_setup_requests", [{"include_addons": True}], indirect=True)
+          @pytest.mark.usefixtures("all_setup_requests", "fixture_supervisor_environ")
+          @pytest.mark.parametrize(
+              ("issue_type", "title"),
+              [
+                  (IssueType.DETACHED_ADDON_REMOVED, "Installed app has been removed from repository"),
+                  (IssueType.DEPRECATED_ARCH_ADDON, "Installed app is built for unsupported architectures and/or machines"),
+              ],
+          )
+          @pytest.mark.parametrize("viewport", [{"width": 1280, "height": 900}, {"width": 390, "height": 844}], ids=["desktop", "mobile"])
+          async def test_app_removal_browser(
+              hass, supervisor_client, hass_client, hass_access_token,
+              issue_registry, app_removal_issue, title, viewport,
+          ):
+              issue_uuid, suggestion_uuid = app_removal_issue
+              assert await async_setup_component(hass, "hassio", {})
+              assert await async_setup_component(hass, "config", {})
+              assert "frontend" in hass.config.components
+              assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
+              client = await hass_client()
+              origin = str(client.make_url("/")).rstrip("/")
+              out = Path("browser-evidence") / f"{title.split()[3]}-{viewport['width']}"
+              out.mkdir(parents=True, exist_ok=True)
+
+              # The bundled frontend uses the real local API and WebSocket.
+              # Only the Supervisor client is mocked by the existing Core fixtures.
+              with patch("homeassistant.components.onboarding.async_is_onboarded", return_value=True):
+                  async with async_playwright() as pw:
+                      browser = await pw.chromium.launch()
+                      context = await browser.new_context(viewport=viewport, locale="en-US", service_workers="block")
+                      page = await context.new_page()
+                      page.set_default_timeout(30000)
+                      events = []
+                      page.on("pageerror", lambda error: events.append(str(error)))
+                      tokens = {
+                          "hassUrl": origin, "clientId": origin + "/",
+                          "access_token": hass_access_token, "refresh_token": "unused-in-local-test",
+                          "expires_in": 1800,
+                      }
+                      await context.add_init_script(
+                          "localStorage.setItem('hassTokens', JSON.stringify({..."+
+                          json.dumps(tokens)+",expires:Date.now()+1800000}));"
+                          "localStorage.setItem('selectedLanguage', JSON.stringify('en'));"
+                      )
+                      async def screenshot(name):
+                          await page.screenshot(path=str(out / (name + ".png")), animations="disabled")
+                      def api_response(method):
+                          return lambda response: "/api/repairs/issues/fix" in response.url and response.request.method == method
+                      try:
+                          await page.goto(origin + "/config/repairs", wait_until="domcontentloaded")
+                          issue = page.locator("ha-config-repairs ha-list-item-button").filter(has_text=title)
+                          await expect(issue).to_be_visible(timeout=60000)
+                          dialog = page.locator("dialog-data-entry-flow")
+                          menu = dialog.locator("step-flow-menu")
+                          form = dialog.locator("step-flow-form")
+                          remove = menu.get_by_text("Uninstall app", exact=True)
+                          cancel = menu.get_by_text("Cancel", exact=True)
+
+                          # Cancel from the initial menu; no Supervisor request.
+                          await issue.click()
+                          await expect(remove).to_be_visible()
+                          await expect(cancel).to_be_visible()
+                          await expect(menu.get_by_text("permanently deletes", exact=False)).to_be_visible()
+                          await screenshot("01-menu")
+                          supervisor_client.resolution.apply_suggestion.assert_not_called()
+                          async with page.expect_response(api_response("POST")) as response:
+                              await cancel.click()
+                          assert (await (await response.value).json())["reason"] == "app_removal_cancelled"
+                          await expect(dialog.locator("step-flow-abort").get_by_text("The app was not uninstalled.", exact=False)).to_be_visible()
+                          await screenshot("02-cancelled")
+                          supervisor_client.resolution.apply_suggestion.assert_not_called()
+                          assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
+                          await dialog.locator("ha-icon-button[data-dialog=close]").click()
+                          await expect(dialog.locator("step-flow-abort")).to_have_count(0)
+
+                          # Choosing uninstall only opens confirmation.
+                          await issue.click()
+                          async with page.expect_response(api_response("POST")) as response:
+                              await remove.click()
+                          step = await (await response.value).json()
+                          assert step["type"] == "form" and step["step_id"] == "addon_execute_remove"
+                          await expect(form.get_by_text("permanently delete", exact=False)).to_be_visible()
+                          submit = dialog.locator("ha-button[slot=primaryAction]")
+                          await expect(submit).to_have_text("Uninstall app")
+                          await expect(submit).to_be_visible()
+                          await screenshot("03-confirmation")
+                          supervisor_client.resolution.apply_suggestion.assert_not_called()
+
+                          # Close confirmation and verify a stale submission cannot execute.
+                          async with page.expect_response(api_response("DELETE")) as response:
+                              await dialog.locator("ha-icon-button[data-dialog=close]").click()
+                          assert (await response.value).ok
+                          stale = await client.post(f"/api/repairs/issues/fix/{step['flow_id']}", json={})
+                          assert stale.status == 404
+                          assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
+                          supervisor_client.resolution.apply_suggestion.assert_not_called()
+                          await expect(form).to_have_count(0)
+
+                          # Reopen, select and explicitly confirm; exactly one mock call.
+                          await issue.click()
+                          await remove.click()
+                          await expect(submit).to_have_text("Uninstall app")
+                          async with page.expect_response(api_response("POST")) as response:
+                              await submit.click()
+                          assert (await (await response.value).json())["type"] == "create_entry"
+                          await expect(dialog.locator("step-flow-create-entry")).to_be_visible()
+                          await screenshot("04-success")
+                          supervisor_client.resolution.apply_suggestion.assert_called_once_with(suggestion_uuid)
+                          assert not issue_registry.async_get_issue("hassio", issue_uuid.hex)
+                      except Exception:
+                          await screenshot("failure")
+                          raise
+                      finally:
+                          (out / "browser-errors.json").write_text(json.dumps(events, indent=2))
+                          await browser.close()
+          PY
+          python -b -X dev -m pytest tests/components/hassio/test_app_removal_browser_ci.py -v --tb=long -p no:sugar
+      - name: Upload screenshots and browser errors
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: app-removal-browser-evidence
+          path: browser-evidence/
+          if-no-files-found: warn
