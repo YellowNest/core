@@ -101,11 +101,19 @@
     "issue_addon_deprecated_addon": {
       "fix_flow": {
         "abort": {
+          "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
           "addon_execute_remove": {
-            "description": "App {addon} is marked deprecated by the developer. This means it is no longer being maintained and so may break or become a security issue over time.\n\nReview the [readme]({addon_info}) and [documentation]({addon_documentation}) of the app to see if the developer provided instructions.\n\nSelecting **Submit** will uninstall this deprecated app and permanently delete everything in its private data folder, including any databases, credentials and other internal state it kept there. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to."
+            "description": "Selecting **Submit** will uninstall {addon} and permanently delete everything in its private data folder, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later."
+          },
+          "app_removal_menu": {
+            "description": "App {addon} is marked deprecated by the developer. This means it is no longer being maintained and so may break or become a security issue over time.\n\nReview the [readme]({addon_info}) and [documentation]({addon_documentation}) of the app to see if the developer provided instructions.\n\nUninstalling the app permanently deletes its private data, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to.",
+            "menu_options": {
+              "addon_execute_remove": "Uninstall app",
+              "cancel_app_removal": "Cancel"
+            }
           }
         }
       },
@@ -114,11 +122,19 @@
     "issue_addon_deprecated_arch_addon": {
       "fix_flow": {
         "abort": {
+          "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
           "addon_execute_remove": {
-            "description": "App {addon} only supports architectures and/or machines which are no longer supported by Home Assistant. It will stop working in a future release.\n\nSelecting **Submit** will uninstall this deprecated app and permanently delete everything in its private data folder, including any databases, credentials and other internal state it kept there. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to."
+            "description": "Selecting **Submit** will uninstall {addon} and permanently delete everything in its private data folder, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later."
+          },
+          "app_removal_menu": {
+            "description": "App {addon} only supports architectures and/or machines which are no longer supported by Home Assistant. It will stop working in a future release.\n\nUninstalling the app permanently deletes its private data, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to.",
+            "menu_options": {
+              "addon_execute_remove": "Uninstall app",
+              "cancel_app_removal": "Cancel"
+            }
           }
         }
       },
@@ -131,11 +147,19 @@
     "issue_addon_detached_addon_removed": {
       "fix_flow": {
         "abort": {
+          "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
           "addon_execute_remove": {
-            "description": "App {addon} has been removed from the repository it was installed from. This means it will not get updates, and backups may not be restored correctly as the Home Assistant Supervisor may not be able to build/download the resources required.\n\nSelecting **Submit** will uninstall the app and permanently delete everything in its private data folder, including any databases, credentials and other internal state it kept there. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to."
+            "description": "Selecting **Submit** will uninstall {addon} and permanently delete everything in its private data folder, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later."
+          },
+          "app_removal_menu": {
+            "description": "App {addon} has been removed from the repository it was installed from. This means it will not get updates, and backups may not be restored correctly as the Home Assistant Supervisor may not be able to build/download the resources required.\n\nUninstalling the app permanently deletes its private data, including any databases, credentials and other internal state. Create a [backup]({backup_url}) first if you might need that data later.\n\nAlternatively, you can check [Home Assistant help]({help_url}) and the [community forum]({community_url}) for alternatives to migrate to.",
+            "menu_options": {
+              "addon_execute_remove": "Uninstall app",
+              "cancel_app_removal": "Cancel"
+            }
           }
         }
       },
