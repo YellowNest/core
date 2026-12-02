@@ -88,7 +88,23 @@ jobs:
                       page = await context.new_page()
                       page.set_default_timeout(30000)
                       events = []
-                      page.on("pageerror", lambda error: events.append(str(error)))
+                      page.on("pageerror", lambda error: events.append({"kind": "pageerror", "message": str(error), "stack": error.stack}))
+                      page.on("console", lambda msg: events.append({"kind": "console", "message": msg.text, "location": msg.location}) if msg.type == "error" else None)
+                      page.on("requestfailed", lambda req: events.append({"kind": "requestfailed", "url": req.url.split("?")[0], "failure": req.failure}))
+                      page.on("response", lambda res: events.append({"kind": "http", "status": res.status, "url": res.url.split("?")[0]}) if res.status >= 400 else None)
+                      await context.add_init_script("""
+                        window.__repairDiagnostics = [];
+                        window.addEventListener('unhandledrejection', event => {
+                          const r = event.reason;
+                          window.__repairDiagnostics.push({
+                            kind: 'unhandledrejection',
+                            message: String(r),
+                            code: r?.code,
+                            error: r?.message,
+                            stack: r?.stack
+                          });
+                        });
+                      """)
                       tokens = {
                           "hassUrl": origin, "clientId": origin + "/",
                           "access_token": hass_access_token, "refresh_token": "unused-in-local-test",
@@ -168,6 +184,7 @@ jobs:
                           await screenshot("failure")
                           raise
                       finally:
+                          events.extend(await page.evaluate("window.__repairDiagnostics || []"))
                           (out / "browser-errors.json").write_text(json.dumps(events, indent=2))
                           await browser.close()
           PY
