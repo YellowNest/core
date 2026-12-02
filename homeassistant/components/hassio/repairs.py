@@ -180,9 +180,8 @@ class SupervisorIssueRepairFlow(RepairsFlow):
                 raise UnknownFlow("App removal already in progress")
             return self.async_abort(reason="app_removal_unavailable")
 
-        registry_issue = ir.async_get(self.hass).async_get_issue(
-            DOMAIN, self._issue_id
-        )
+        registry = ir.async_get(self.hass)
+        registry_issue = registry.async_get_issue(DOMAIN, self._issue_id)
         coordinator = get_issues_info(self.hass)
         current_issue = coordinator and coordinator.get_issue(self._issue_id)
         if (
