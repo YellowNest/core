@@ -1,5 +1,6 @@
 """Test supervisor repairs."""
 
+import asyncio
 from collections.abc import Generator
 from http import HTTPStatus
 import os
@@ -18,7 +19,10 @@ import pytest
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from homeassistant.components.hassio import DOMAIN
+from homeassistant.components.hassio.coordinator import get_issues_info
+from homeassistant.components.repairs.const import DATA_REPAIRS
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
@@ -1987,3 +1991,222 @@ async def test_supervisor_issue_deprecated_addon(
 
     assert not issue_registry.async_get_issue(domain="hassio", issue_id=issue_uuid.hex)
     supervisor_client.resolution.apply_suggestion.assert_called_once_with(sugg_uuid)
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+@pytest.mark.parametrize(
+    "scenario", ["same-flow", "parallel-flows", "closed-during-dispatch"]
+)
+async def test_supervisor_issue_app_removal_concurrent(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+    scenario: str,
+) -> None:
+    """Dispatch a confirmed app removal only once across competing requests."""
+    issue_uuid, suggestion_uuid = app_removal_issue
+    issue_id = issue_uuid.hex
+    assert await async_setup_component(hass, DOMAIN, {})
+    manager = hass.data[DATA_REPAIRS].flow_manager
+    apply = supervisor_client.resolution.apply_suggestion
+
+    async def open_confirmation() -> str:
+        menu = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        assert menu["type"] is FlowResultType.MENU
+        result = await manager.async_configure(
+            menu["flow_id"], {"next_step_id": "addon_execute_remove"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "addon_execute_remove"
+        apply.assert_not_called()
+        return result["flow_id"]
+
+    async def confirm(flow_id: str) -> str:
+        try:
+            result = await manager.async_configure(flow_id, {})
+        except UnknownFlow:
+            return "unknown_flow"
+        return str(result["type"])
+
+    first = await open_confirmation()
+    second = first if scenario == "same-flow" else await open_confirmation()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    duplicate = asyncio.Event()
+
+    async def blocked_apply(uuid: UUID) -> None:
+        assert uuid == suggestion_uuid
+        if entered.is_set():
+            duplicate.set()
+        entered.set()
+        await release.wait()
+
+    apply.side_effect = blocked_apply
+    first_task = asyncio.create_task(confirm(first))
+    second_task = None
+    duplicate_task = None
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=10)
+        second_task = asyncio.create_task(confirm(second))
+        duplicate_task = asyncio.create_task(duplicate.wait())
+        if scenario == "closed-during-dispatch":
+            manager.async_abort(first)
+        await asyncio.wait(
+            {second_task, duplicate_task},
+            timeout=2,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+    finally:
+        release.set()
+        if duplicate_task is not None:
+            duplicate_task.cancel()
+            await asyncio.gather(duplicate_task, return_exceptions=True)
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                *[task for task in (first_task, second_task) if task is not None],
+                return_exceptions=True,
+            ),
+            timeout=10,
+        )
+
+    apply.assert_called_once_with(suggestion_uuid)
+    if scenario == "closed-during-dispatch":
+        assert results == ["unknown_flow", "abort"]
+    elif scenario == "same-flow":
+        assert results == ["create_entry", "unknown_flow"]
+    else:
+        assert results == ["create_entry", "abort"]
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+@pytest.mark.parametrize(
+    "scenario", ["stale-after-success", "withdrawn-issue", "replaced-suggestion"]
+)
+async def test_supervisor_issue_app_removal_stale(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+    issue_type: IssueType,
+    scenario: str,
+) -> None:
+    """Reject confirmations that no longer describe an available removal."""
+    issue_uuid, suggestion_uuid = app_removal_issue
+    issue_id = issue_uuid.hex
+    assert await async_setup_component(hass, DOMAIN, {})
+    manager = hass.data[DATA_REPAIRS].flow_manager
+    apply = supervisor_client.resolution.apply_suggestion
+
+    async def open_confirmation() -> str:
+        menu = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        assert menu["type"] is FlowResultType.MENU
+        result = await manager.async_configure(
+            menu["flow_id"], {"next_step_id": "addon_execute_remove"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "addon_execute_remove"
+        apply.assert_not_called()
+        return result["flow_id"]
+
+    first = await open_confirmation()
+    if scenario == "stale-after-success":
+        second = await open_confirmation()
+        result = await manager.async_configure(first, {})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        result = await manager.async_configure(second, {})
+        apply.assert_called_once_with(suggestion_uuid)
+    else:
+        coordinator = get_issues_info(hass)
+        assert coordinator is not None
+        if scenario == "withdrawn-issue":
+            mock_resolution_info(supervisor_client)
+        else:
+            mock_resolution_info(
+                supervisor_client,
+                issues=[
+                    Issue(
+                        type=issue_type,
+                        context=ContextType.ADDON,
+                        reference="test",
+                        uuid=issue_uuid,
+                        reference_extra=None,
+                    )
+                ],
+                suggestions_by_issue={
+                    issue_uuid: [
+                        Suggestion(
+                            type=SuggestionType.EXECUTE_REMOVE,
+                            context=ContextType.ADDON,
+                            reference="test",
+                            uuid=uuid4(),
+                            auto=False,
+                            reference_extra=None,
+                        )
+                    ]
+                },
+            )
+        await coordinator.async_refresh()
+        result = await manager.async_configure(first, {})
+        apply.assert_not_called()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "app_removal_unavailable"
+    if scenario == "replaced-suggestion":
+        assert issue_registry.async_get_issue(DOMAIN, issue_id)
+    else:
+        assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.parametrize(
+    "all_setup_requests", [{"include_addons": True}], indirect=True
+)
+@pytest.mark.usefixtures("all_setup_requests")
+@pytest.mark.parametrize(
+    "issue_type",
+    [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON],
+)
+async def test_supervisor_issue_app_removal_retry(
+    hass: HomeAssistant,
+    supervisor_client: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+    app_removal_issue: tuple[UUID, UUID],
+) -> None:
+    """Release the dispatch guard when Supervisor returns an error."""
+    issue_uuid, suggestion_uuid = app_removal_issue
+    issue_id = issue_uuid.hex
+    assert await async_setup_component(hass, DOMAIN, {})
+    manager = hass.data[DATA_REPAIRS].flow_manager
+    apply = supervisor_client.resolution.apply_suggestion
+    apply.side_effect = [SupervisorError("boom"), None]
+
+    for expected in (FlowResultType.ABORT, FlowResultType.CREATE_ENTRY):
+        menu = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        assert menu["type"] is FlowResultType.MENU
+        form = await manager.async_configure(
+            menu["flow_id"], {"next_step_id": "addon_execute_remove"}
+        )
+        assert form["type"] is FlowResultType.FORM
+        result = await manager.async_configure(form["flow_id"], {})
+        assert result["type"] is expected
+        if expected is FlowResultType.ABORT:
+            assert result["reason"] == "apply_suggestion_fail"
+            assert issue_registry.async_get_issue(DOMAIN, issue_id)
+
+    assert apply.await_count == 2
+    assert all(call.args == (suggestion_uuid,) for call in apply.await_args_list)
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
