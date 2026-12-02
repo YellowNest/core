@@ -67,12 +67,15 @@ jobs:
           @pytest.mark.parametrize("viewport", [{"width": 1280, "height": 900}, {"width": 390, "height": 844}], ids=["desktop", "mobile"])
           async def test_app_removal_browser(
               hass, supervisor_client, hass_client, hass_access_token,
-              issue_registry, app_removal_issue, title, viewport,
+              issue_registry, app_removal_issue, title, viewport, recorder_mock,
           ):
               issue_uuid, suggestion_uuid = app_removal_issue
               assert await async_setup_component(hass, "hassio", {})
               assert await async_setup_component(hass, "frontend", {})
+              for domain in ("brands", "persistent_notification", "labs"):
+                  assert await async_setup_component(hass, domain, {})
               assert "frontend" in hass.config.components
+              assert "recorder" in hass.config.components
               assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
               client = await hass_client()
               origin = str(client.make_url("/")).rstrip("/")
@@ -94,16 +97,23 @@ jobs:
                       page.on("response", lambda res: events.append({"kind": "http", "status": res.status, "url": res.url.split("?")[0]}) if res.status >= 400 else None)
                       def observe_socket(ws):
                           commands = {}
+                          def messages(payload):
+                              try:
+                                  decoded = json.loads(payload)
+                              except (ValueError, TypeError):
+                                  return []
+                              batch = decoded if isinstance(decoded, list) else [decoded]
+                              return [msg for msg in batch if isinstance(msg, dict)]
                           def sent(payload):
-                              if isinstance(payload, str):
-                                  msg = json.loads(payload)
-                                  if "id" in msg:
+                              for msg in messages(payload):
+                                  if isinstance(msg.get("id"), int):
                                       commands[msg["id"]] = msg.get("type")
                           def received(payload):
-                              if isinstance(payload, str):
-                                  msg = json.loads(payload)
-                                  if msg.get("type") == "result" and msg.get("success") is False:
-                                      events.append({"kind": "ws-error", "command": commands.get(msg.get("id")), "code": msg.get("error", {}).get("code")})
+                              for msg in messages(payload):
+                                  if msg.get("type") == "result":
+                                      command = commands.pop(msg.get("id"), None)
+                                      if msg.get("success") is False:
+                                          events.append({"kind": "ws-error", "command": command, "code": msg.get("error", {}).get("code")})
                           ws.on("framesent", sent)
                           ws.on("framereceived", received)
                       page.on("websocket", observe_socket)
@@ -201,9 +211,10 @@ jobs:
                       finally:
                           events.extend(await page.evaluate("window.__repairDiagnostics || []"))
                           (out / "browser-errors.json").write_text(json.dumps(events, indent=2))
+                          print("Browser diagnostics:", json.dumps(events), flush=True)
                           await browser.close()
           PY
-          python -b -X dev -m pytest tests/components/hassio/test_app_removal_browser_ci.py -v --tb=long -p no:sugar
+          python -b -X dev -m pytest tests/components/hassio/test_app_removal_browser_ci.py -v --tb=short -rP -p no:sugar
       - name: Upload screenshots and browser errors
         if: always()
         uses: actions/upload-artifact@v7.0.2
