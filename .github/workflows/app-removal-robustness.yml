@@ -75,7 +75,7 @@ jobs:
               issue_id = issue_uuid.hex
               assert await async_setup_component(hass, "hassio", {})
               assert issue_registry.async_get_issue("hassio", issue_id)
-              manager = hass.data[DATA_REPAIRS].flow_mgr
+              manager = hass.data[DATA_REPAIRS].flow_manager
               apply = supervisor_client.resolution.apply_suggestion
           
               async def open_confirmation():
