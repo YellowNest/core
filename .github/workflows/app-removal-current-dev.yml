@@ -22,8 +22,8 @@ jobs:
         run: |
           set -euo pipefail
           candidate=$(git rev-parse HEAD)
-          git fetch --no-tags --depth=1 https://github.com/home-assistant/core.git d034c013b997f542d8066cad0ea1f039a605d01c
-          test "$(git rev-parse FETCH_HEAD)" = "d034c013b997f542d8066cad0ea1f039a605d01c"
+          git fetch --no-tags --depth=1 https://github.com/home-assistant/core.git a0a54b992295ce5b99cddeaed1fcaae0b87dd58c
+          test "$(git rev-parse FETCH_HEAD)" = "a0a54b992295ce5b99cddeaed1fcaae0b87dd58c"
           git checkout --detach FETCH_HEAD
           test "$(git hash-object homeassistant/components/hassio/repairs.py)" = "eae9d6de7463bf40e656b0f73c80ca191f7b6cae"
           test "$(git hash-object homeassistant/components/hassio/strings.json)" = "1dc2cfe765a9e2dc9723c30ca0734bdb1d594011"
@@ -87,8 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           candidate=$(git rev-parse HEAD)
-          git fetch --no-tags --depth=1 https://github.com/home-assistant/core.git d034c013b997f542d8066cad0ea1f039a605d01c
-          test "$(git rev-parse FETCH_HEAD)" = "d034c013b997f542d8066cad0ea1f039a605d01c"
+          git fetch --no-tags --depth=1 https://github.com/home-assistant/core.git a0a54b992295ce5b99cddeaed1fcaae0b87dd58c
+          test "$(git rev-parse FETCH_HEAD)" = "a0a54b992295ce5b99cddeaed1fcaae0b87dd58c"
           git checkout --detach FETCH_HEAD
           test "$(git hash-object homeassistant/components/hassio/repairs.py)" = "eae9d6de7463bf40e656b0f73c80ca191f7b6cae"
           test "$(git hash-object homeassistant/components/hassio/strings.json)" = "1dc2cfe765a9e2dc9723c30ca0734bdb1d594011"
