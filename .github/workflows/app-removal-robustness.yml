@@ -66,7 +66,7 @@ jobs:
           @pytest.mark.parametrize("all_setup_requests", [{"include_addons": True}], indirect=True)
           @pytest.mark.usefixtures("all_setup_requests", "fixture_supervisor_environ")
           @pytest.mark.parametrize("issue_type", [IssueType.DETACHED_ADDON_REMOVED, IssueType.DEPRECATED_ARCH_ADDON])
-          @pytest.mark.parametrize("scenario", ["same-flow", "parallel-flows", "stale-after-success", "withdrawn-issue"])
+          @pytest.mark.parametrize("scenario", ["same-flow", "parallel-flows", "stale-after-success", "withdrawn-issue", "closed-during-dispatch"])
           async def test_removal_dispatch_safety(
               hass, supervisor_client, issue_registry, app_removal_issue, scenario,
           ):
@@ -139,7 +139,9 @@ jobs:
                   await asyncio.wait_for(entered.wait(), timeout=10)
                   second_task = asyncio.create_task(confirm(second))
                   duplicate_task = asyncio.create_task(duplicate.wait())
-                  # A duplicate dispatch or a completed/rejected second request is observable.
+                  if scenario == "closed-during-dispatch":
+                  manager.async_abort(first)
+              # A duplicate dispatch or a completed/rejected second request is observable.
                   # If a correct implementation serializes the requests, release after a bound.
                   await asyncio.wait(
                       {second_task, duplicate_task}, timeout=2,
@@ -159,8 +161,19 @@ jobs:
                   )
               print(f"scenario={scenario} results={results!r} supervisor_calls={apply.call_count}")
               apply.assert_called_once_with(suggestion_uuid)
+              if scenario == "closed-during-dispatch":
+              assert issue_registry.async_get_issue("hassio", issue_id) is None
+          else:
               assert "create_entry" in results
               assert not any(isinstance(result, BaseException) for result in results)
           PY
           python -m py_compile tests/components/hassio/test_app_removal_concurrency_ci.py
           python -b -X dev -m pytest tests/components/hassio/test_app_removal_concurrency_ci.py -v --tb=short -rA -p no:sugar
+      - name: Run existing repair regression tests
+        run: |
+          source .venv/bin/activate
+          python -b -X dev -m pytest tests/components/hassio/ tests/components/repairs/ -q --tb=short -p no:sugar --cov=homeassistant/components/hassio --cov-report=
+      - name: Report repair code coverage
+        run: |
+          source .venv/bin/activate
+          python -m coverage report --include=homeassistant/components/hassio/repairs.py --show-missing

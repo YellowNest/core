@@ -3,6 +3,7 @@
 from collections.abc import Callable, Coroutine
 from types import MethodType
 from typing import Any, override
+from uuid import UUID
 
 from aiohasupervisor import SupervisorError
 from aiohasupervisor.models import ContextType
@@ -11,10 +12,14 @@ import probatio
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.const import ATTR_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import UnknownFlow
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util.hass_dict import HassKey
 
 from . import get_addons_list
 from .const import (
     ATTR_SLUG,
+    DOMAIN,
     EXTRA_PLACEHOLDERS,
     ISSUE_KEY_ADDON_APP_PORT_CONFLICT,
     ISSUE_KEY_ADDON_BOOT_FAIL,
@@ -33,6 +38,8 @@ from .const import (
 from .coordinator import get_issues_info, presentable_issue_suggestions
 from .handler import get_supervisor_client
 from .issues import Issue, Suggestion
+
+DATA_APP_REMOVALS: HassKey[dict[UUID, str]] = HassKey("hassio_app_removals")
 
 SUGGESTION_CONFIRMATION_REQUIRED = {
     "addon_execute_remove",
@@ -152,11 +159,51 @@ class SupervisorIssueRepairFlow(RepairsFlow):
         if not confirmed and suggestion.key in SUGGESTION_CONFIRMATION_REQUIRED:
             return self._async_form_for_suggestion(suggestion)
 
+        if suggestion.key == "addon_execute_remove":
+            return await self._async_apply_app_removal(suggestion)
+
         try:
             await self._supervisor_client.resolution.apply_suggestion(suggestion.uuid)
         except SupervisorError:
             return self.async_abort(reason="apply_suggestion_fail")
 
+        return self.async_create_entry(data={})
+
+    async def _async_apply_app_removal(
+        self, suggestion: Suggestion
+    ) -> RepairsFlowResult:
+        """Dispatch a still-valid app removal at most once while in progress."""
+        removals = self.hass.data.setdefault(DATA_APP_REMOVALS, {})
+        if suggestion.uuid in removals:
+            if removals[suggestion.uuid] == self.flow_id:
+                # A duplicate request must not finish the original active flow.
+                raise UnknownFlow("App removal already in progress")
+            return self.async_abort(reason="app_removal_unavailable")
+
+        registry_issue = ir.async_get(self.hass).async_get_issue(
+            DOMAIN, self._issue_id
+        )
+        coordinator = get_issues_info(self.hass)
+        current_issue = coordinator and coordinator.get_issue(self._issue_id)
+        if (
+            registry_issue is None
+            or not registry_issue.is_fixable
+            or current_issue is None
+            or suggestion not in current_issue.suggestions
+        ):
+            return self.async_abort(reason="app_removal_unavailable")
+
+        # No await between the validity checks and registering the dispatch.
+        removals[suggestion.uuid] = self.flow_id
+        try:
+            await self._supervisor_client.resolution.apply_suggestion(suggestion.uuid)
+        except SupervisorError:
+            return self.async_abort(reason="apply_suggestion_fail")
+        finally:
+            del removals[suggestion.uuid]
+
+        # A confirmed operation may finish after the dialog was closed.
+        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
         return self.async_create_entry(data={})
 
     @staticmethod
