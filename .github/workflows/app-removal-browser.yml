@@ -44,6 +44,7 @@ jobs:
           mkdir -p browser-evidence
           cat > tests/components/hassio/test_app_removal_browser_ci.py <<'PY'
           """CI-only browser integration: real Core and frontend, fake Supervisor."""
+          import base64
           import json
           from pathlib import Path
           from unittest.mock import patch
@@ -54,6 +55,129 @@ jobs:
 
           from homeassistant.setup import async_setup_component
           from .test_repairs import app_removal_issue, fixture_supervisor_environ
+
+          # Real Home Assistant brand image (hassio aliases _homeassistant).
+          # Source: home-assistant/brands/core_integrations/_homeassistant/icon.png
+          # Git blob: 27c9435d88600f1561048427c63de396dea541ab
+          BRAND_ICON = base64.b64decode(
+              "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAAAXNSR0IArs4c6QAAGE1JREFUeNrt"
+              "nQuMXNdZxyd+5v3wI7Ozm5Y0QEUfQKEVtFUjJFBbmjQgChWUtrSllFIeQkBLJFBoVKVpI4QqlERq"
+              "QkAqUERS2qShsb2P2fXajp2N37GdOImTJk7jxLFj+75mZtePw/mfe2ezCU4T23dmzp37+6RPHs/c"
+              "OefbO/f/O+9zKhUMwzAMwzAMwzAMwzAMwzAMwzCs4PbWXWbR0Fj4noHR6AsDY+FN1Xp4e3Usuk2v"
+              "a/XoT6oTwbt1DXcKw/rI3jAWXjlYD+6sjYXR4JQxg1sy35x5+//2MwuDaCC99kruHIYV2C6fiN8x"
+              "OBauH9yUCrx2/3EzMNEwA/XYemTFnrle6z37ma5xMNgkGATrh2wa3EkMK5hdVo++3C7tnejHwlNz"
+              "+53ZWoFNizuKYcUR/91Du2yJv/aoxHzilMX/kp9QGkqrOnrkbu4shnkv/nBcgh0YT85U/LMQUFou"
+              "zbFwnDuMYf6W/ONDO03Wvs9F/C9BwKbp0gYCGFYq8QMBDCu5+IEAhpVc/EAAw0oufiCAYSUXPxDA"
+              "sJKLHwhgWMnFDwQwrOTiBwIYVnLxAwEMK7n4gQCGlVz8QADDSi5+IIBhJRc/EMCwkosfCGBYycUP"
+              "BDCs5OIHAhhWcvEDAQwrufiBAIaVXPxAAMNKLn4ggGElFz8QwBB/ycUPBDDEX3LxAwEM8eNAAEP8"
+              "OBDAED8QAAIY4gcCQABD/EAACGCIHwgAAQzxAwGeLAzxAwEMQ/xAAMMQPxDAMMQPBDAM8QMBDEP8"
+              "QADDED8QwDDEDwQwDPEDAQxD/EAAwxA/EMAwxA8EMAzxAwEMQ/xAAMMQPxDAED/iBwIY4kf8QABD"
+              "/DgQwBA/DgQwxI8DAQzx40AAQ/w4EMAQf8G8+goHAhji72OxLx0NzYXDoTl7VWAWrgzMgle43tNn"
+              "ukbXVoEAhviL7cuskM+xop63IjDnDQfmzROh+fUHIvPH22Lz97sSc+Pu1PVa7+kzXaNr9R19V2kA"
+              "AQzxF8RrWWk/PyvR33d/ZG56tGEefKFljkTTxrSsT8tnXuHpZ7pG1+o7+q7SUFpLR4EAhvi9Fv6l"
+              "VqSqyqvk/sTm2GzY30oFPzPj/p1pTJtGMm3ieNpEr3C9p890zdzvbNjfNB+3abWbDpdmeQEBDPF7"
+              "JP6LR0JTuS8w798Qmc22BG8LuGlFHcan5/puGwabbJpKW3koLyCAIX5PxK/SWe32W/Y0ZqvzKtGD"
+              "+PTF33alEScvNRuUh/JSnkAAQ/w9Fr968C8fD81GlfpHZ0wryUf4JwOB0lYeqg0oT/UNAAEM8fdI"
+              "/PNXBOZtk5HZF6RV/ijujPjnQkB5KK9nbZ7KWzEAAQzxd1n8i2zp++bVoXk+SKvmnRT+yUCgPJW3"
+              "YlhETQBD/N0T/wXDoVkyEppHXkxL/m6K/2UQsHkrBsWimIAAhvi7MLnnLFvt/s7epmuPhz0Q/1xX"
+              "DIqlsqKvJw0BAcTvh0tof7g1dsJLkumelP5zawFJ1jGomBQbk4UwxN8hvzCrZu8PreiavRX/y5oC"
+              "NhbFVMtiBAIY4u/Agh6VsF9/NPGi6n+ypsBXdycuxj5fSAQEEH/3/aKR0AzVQ3PQlrTHm9PeAUAx"
+              "HbCxXVZPY2UBEYb4c3SNt//FQ8nseL9vAGjPD1CM8/u7LwAIIP7u9/xr6u3kc003Nz+M/XTFphjP"
+              "LscyYiCA+LvjGmN/y+rQze+fbvgLAMWmGBXrBcOlAAAQQPyddy3D1ZJct8gn8RcA7UVDWoqsmNle"
+              "DEP8OfT+a9HNPz6arvSLYn8BEGVThBWrYi7ZXoNAAPHn78tH07n233um6UrXMPbbFaNiVczLR0sF"
+              "ACCA+DvTAXj+cGDuf97vDsC5HYGKVTEvKx8AgADiz9e10OYS69sPtNyMO+8BYGNUrIp5yUgpAQAE"
+              "8jDdOA7tSEUk33GwOABQrEvKDQAggPjzce3Gq5l1bp+/ggBgs60BKOalo6UGABBA/Pn0AZy7KjAT"
+              "zxWnD0CxnruqtH0AQADx5+ftrb6//VQ6DOj/KMCM+U8bq9tCHAAAAcSfzzyA6x5OCjMPQLGWcB4A"
+              "EED8nfHFtjp99VTsqteJxzMBk+wcAcWqmPntgADiz8F1EIeW2WoTzmMerwVQbPuDdEnwxSP8bkAA"
+              "8efWD6Aq9V1PN73uB1BsinE+7X8ggPjzdU2t/a2NsROZj80AV/23sSnGRSup/gMBxJ/7fABNr3UT"
+              "glp+7Af4sn0BbUw7bWyKcSnVfyCA+PP3eSsC8+ktsdt5J/ZpGXC2G5Bim7eC0h8IIP6O1QIW2+q1"
+              "juzu9mlAr3VKkGJSzz+z/4AA4u/wkWC/vC5yU26PNnp/LoBiUCy/ZGNa3L9HhAEBxO/R4SD3BeZL"
+              "O5OeHg4y91AQxaKY+G2AAOLv0voA7b//rR82jDmW9gd0+3BQ1+63eSuGPj8WDAggfv+aAlptp+bA"
+              "vT9qOiF2qyYwW/LbPO/Ndv5RLFT9gQDi78Epwep4cxOErCCnO9wnEGQ7/yqvO59OO/36+FRgIID4"
+              "/YeAzuLT0NuNu9PFQu0lw0HOwm8v9VUeOgJMeV6I+IEA4u89BLTzjjrhrpqKzJOHW65jrmWr6Udy"
+              "EL/SaGWdfUpbeSivJVT7gQDi9wcC1ez4MAnzBltCH4qmTTOHKcNKQ2kpTaU9Pzv8E/EDAcTvaZOg"
+              "cm9gbnsinw1ElIbSUppU+YEA4i/AykG1z/MGgNJkhR8QQPwFAMCClYG548n8AKC0FrDEFwggfgDA"
+              "PQYCiB8A4GWGAOIHAHhJIYD4AQBeUgjYDOqIHwDgHkOgHox1Rvyj4XeHdiF+AIB7DQFpdCy6K1fx"
+              "18bCG4cetgmPx4gfAOA+Q2A8MdJqdTS4IZ+Sfzy4emibMbXJFuIHANzjAkCgNjltpFmr3avOSPxv"
+              "XHvkEpvg8doDBvEDAABQIAgMppo9evnE4YvPoN0f3De0HfEDAABQRAhk2v3f0xJ/tR5e4xKYSLiZ"
+              "AAAAFNGtdqXh6nB4zamp/3ozzyZwYHCK0h8AAIBCNwVSDe+vGHPW69b/YD28dmiHG07gJgIAAFBk"
+              "19Cg03L4t69L/B/Ybs6rjYVHa/efoPQHAACgH0YFUi3PXLbenPOaALisHn156CHDjQMAAKCPPNV0"
+              "dN2PFf87N5mF9uI4IwYOAABAv9QC1rtCPapYjb/6jL/R8HOu579O2x8AAIC+6wvQiEA9/KNXH/ev"
+              "h49kvYY4AAAAfeaZth8+eelfT35xcKPG/RvcLAAAAPpyXkDDDD5ozOBk8gsnW/Bz2+BWSn8AAAD6"
+              "uhZgNV4dC7/5cvUbc5b98MXaejr/AEB/AmC5jf2SkdCcPxyYs1cF7kzDhZnrtd7TZ7pmeR+DLtP4"
+              "i5Xrr583d+LPe6n+A4B+A4Di1dmFCzKhS9g/vyYyH5qKzCe3xObz21LXa514pM90ja7Vd/Tdvqv1"
+              "qBlgtX7pWPieuTv93ET1HwD0AwBqWWmvEl1nGfz0RGi+sD0x393bNE8caqUnGzfb5xxm3krf02e6"
+              "5nv22j+139F3lYbS0t9e66NmgP3363MAEGzOlg/iAKDQADgnE/6vrI/cqcmR/oaZGfd3nLAibzWm"
+              "TSNJxR7Hqeu13tNnusYdsmq/o+/qFGSldZZNU2n3z2hAtMmJ/6fWRMvtm83amhkEBAAKCQCVzEtH"
+              "0wNS3z4ZmXueaaaluhXxTCMV+an+3fqOvuvgYdO626aptJXH0oLXBjKtNwdWRMsrA+PJ1bW1R422"
+              "EkJAAKBoAJAQL8iOSP/SzmRWtHkcjDr3gFSlOW3T/uKO9Gj0C4p8TqLVeqr54GpV/7/ipgky+w8A"
+              "FAwAEqDa5xePhK6E1hHmx6xIgzg/8bddaSpt5aEahvJU3oWEgNV6OjU4+Ip2+/1+bd0xxAMACgUA"
+              "CW9xJsCtB1pOmHHSGfHPhYDrRLR5Kc+5MRSuGSDNW+1rBGCXNhFEPACgKACQ4M7NeuZ3HkzF3xZo"
+              "2GFv56E8lbdiOLeAEMg0v1MAOEj7HwAUBQASWrv6veb55qz4e+HKWzG0myG1gvUDSPsCwAztfwBQ"
+              "FABcmvX237Kn4QQY9Uj88iiDwK02FsVUqElDqeZnKogGABQFACph568IzG8+GM/29Ac9BEAwZ4Tg"
+              "N2xMiq1oTQEAAAAKAwDN01dVe8+hlhub76X450JAsSgmxaYYAQAOADrgmo137c6k51X/V2sKaB5C"
+              "ZUUAAHAA0InSf5nNf++Rlpu3H3gEAFcLsDEptmWjxaoFAAAAUAgAKP/PbE3b/rFH4p87dVixKUbF"
+              "CgBwAJDjWn4t0V31bNOt3gtjP12xKcb20mMAgAOAHPzC4dD85ERojkTpAh1fAaDYDtsYFatiBgA4"
+              "AMjBtWPP72yMXQmbJP4CwE0TtjF+1Ma6qCDNAAAAALwGQFVj/zbvr+5OXCxR7C8Aoux+KVbFXAUA"
+              "OAA48/a/StO79vrd/p/bD/AdG+uigvQDAAAA4DUANKx23nBg1j6fbvLhPQBsjIpVMS8DADgAODPX"
+              "7juaYbftQDr+7z0AbIyKVTEvBQA4ADgzXzKSulv2WxAAKNZ23AAABwBnUgMYoQYAAHD6AArUB7CG"
+              "PgAcAOQ8CvB0cUYBFCujADgAyHEewA0FmgdwA/MAcACQny+2eX9EMwFbxZgJ+NvMBMQBQL5rAdSh"
+              "ti9oua25fV8LcAVrAXAAkF8TQPvtXTMVuyW3rcTv9v9KVgPiACBf8Wu/PZ3Zd7Th10YgJ9sP4FNb"
+              "2A8ABwC5it+d5tv0V/ztHYGeOtxyTRV2BMIBQEnEP3dPwL/Zkbh9C9kTEAcAJRF/e1fgxw61zEXD"
+              "7AqMA4BSib+VpPfow1OxG/vnXABPvZqJo726TMc7nz8cuCmbet2eu61rqgCg6wAomvhnq/7HZsw/"
+              "P17Ak4HKAoD2XHLRWcMzF1mhv7EemrdNRuada1PXa72nz3SNri3KXO5+AEARxd8+G3DiuaY7IfiS"
+              "op0N2O8AUIk+b0VgzrE/zrusyP96R2LufLrpjnXeF6Q/YCNJXa/1nlZx6Rpdq+/ou0rj4hEA0CkA"
+              "FLHa3xb/QwfTcwDOLegR4X0HgFq2flyns2gixp9tT8wD+1tu/FhjtHqY9YBpNtl0I22/yfVa77kH"
+              "UNfYa/WdKfvdP7dpuAMpbZpLCkD5IgGgiOJ3032t+De+0HJ/w9kFFn/fAKCWPUwLs6r7X9kS/Ec6"
+              "QUaib6Uij06xbec6d1opOJ4NWq5WcN6qtBlRHfMXBEUBQBHFf7yZil97/mmq7zkFF39fAKCWtfP1"
+              "ML3v/shs18YRR9OSPsqroyf74ZW28lBeyrMGAEoh/lZ2ArBOAv7Lh9KxfnUc1/qg8KwUXfxqn+th"
+              "0sGMrsTOlowGOdO/vdRTebhDIO9L+wZqAMBr8bcap7eCUFN7Z5uOrXSn359ZHXoN/1IBQD+Aeu11"
+              "JvvtTzRcCd3pueJB+6GweSlP5X2RZxDwGQDdFL/S1fqBZrspl/X/qL9HHb+CQpx5knUG67MTc/qB"
+              "dBLRt59qmPfaWp9KfXX29VtneaWo4r8k6+X/9x823FisfsCgS21B5aU8lbdi8GkIyFcAdLvkl4DV"
+              "S//WydD87qbYCfmRF1uuJudE3kpX7zlvTc82GR89lI4EfW5bbK4YT58xdfQVcYy/bwGwPGvz3/x4"
+              "Kv4k6W4bcrY32OZ9czYJxJflnz4CoBfil9gvq4eu5FbHreLXKI6A8P4NkfnY5th8dmvqev2BByLz"
+              "9sl0MtiC7Hp19PWr8AsNAD1Mn7eEVlW8mfSmA0l5NrMhIcWimACAP+IfqqejQrU592VJNgNUvfeL"
+              "solhcr1WKa/PdE2/i76wAKhl464/Oxm59trxHvcet4eGFIti8mFM2CcA+CJ+vE8AsCx7uOv7mu7H"
+              "DnxZDWZjUUyKrdfTh30BAOIHALm75uirQ0c/tk+bQybZOPFHN6UrwsoOAMQPAHJ3dc6o7bbphZbr"
+              "tQ08XBOu2BRjL0+E6TUAED8A6NjW0FdNRW7YxsetoZNsXfhVU7GLtYwAQPwAoGMPtcZj/+OpfB7q"
+              "zu0KO+NiVKy96knuFQAQPwDo6NJe/cBalHPc4wMiFZtibE9RLgsAED8A6KhreO2DD0Sund3weF/4"
+              "RjbtVLGe3aNpo90GAOIHAB3fyks963+3qzhnwynWXp0N100AIH4A0LUH2s3597j9P1cwinVhj07S"
+              "6RYAED8A6NrkH63CGt9XnPPhx59rupiX9SkAED8A6Or4v5bcbtZGH81iAGDzCy0X89I+A0AV8QOA"
+              "brsWZ8h3HiwIAGyMirUdd78AoH3gJeIHAF0HgNbbP1QgACjWS/oMAOrUrPwA8QOAHjQBzh8OzYb9"
+              "xekDUKznD/dPE+BfbFqVe464028QPwDo+uYfmlr7/Weabhqw/6MA0+YeG+viHp0R3wkAfG134jZD"
+              "PY74AUCv5gF84/FGYeYB/NNjjb6ZB6BNT3S2wgthupUW4gcAXXc9DJ/ZGrsHOvYYAHG2IOiTW2IX"
+              "cz/MBJTgZ7KDVBA/AOiJ6xDPn5uMXGmkbZ59BUBbJG9ZnW491Q8A6EqzCfEDgNczGUhHdfncEajY"
+              "Jp9ruqGypT3aO75oAED8AOB1uZbYXqvDP2b87QdoZnvM/8GWePa46BoAQPwA4MxdVeorJkL34Bz1"
+              "tBkwe3DIdAaBH3QfAkUBAOIHAKe+w6ytBdy6p+EeHu8PkewRBIoAAMQPAE6zMzA0bxoPZ0UWAIHC"
+              "AQDxA4AzPhREx3/rQA6fhwR7BQGfAYD4AUAuU4P1gI95dDaATxDwFQCIHwDkdjqQhgTfYB+kfUHL"
+              "PeRAwG8AIH4AkDsEdDT3u9ZGs/vwAQE/AYD4AUDngrcQuHJ9NDsHPwQCXgEA8QOArkDgHWsi8+Th"
+              "lusYTJJyjw74AgDEDwC61hxo71f3P3vTjkE1CaLYTxB0GgI+AADxA4CuQ0BzBM6ytYFPbI7NU1lt"
+              "QGvXT/cYsaigEOg1ABA/AOgZBLQBhyCgrbi+uCMxjx9KRwnkWsuuufpashu9QuDt/wsWrSTd9MJ9"
+              "r4OTjToFgV4CAPEDAC9cx3IJBPr3Ixtjt0+/+gja8/TbUPj/ni7p3W0f4m881nAr+zo57bgTEOgV"
+              "ABA/APByQ9FF9mGcn23P9e51kfmUFdo/PJyYm/c0zL89mbpeX2ffU/NBQ4v6nsSojT3dEuSjxYFA"
+              "LwCA+AGA1y5RSMznrQrcAyogSCQLM1+QvSdYnDecNiG0+Ejn+xUNAt0GAOIHAIVzifvSTCzOs/dO"
+              "1q9QNAh0EwCIHwD0vRcNAt0CAOIHAEDAQwh0AwCIHwAAAU8h0GkAIH4AAAQ8hkAnAYD4AQAQ8BwC"
+              "nQIA4gcAeAEg0ImDQZQO4gcAeAEgkDcAlO/DVvyXIX4AgPsPgU4cDnrLnobLr8pvDgBwvyHQqePB"
+              "20uu+c0BAO4xBDoBgDsAAADAiwEBAIADgBJDoDoGAHAAUFoI6CTlhQAABwDlhYBOUv5XAIADgPJB"
+              "QJuaVO4+Ym5/AgDgAKB8EGhNmw9PReZruxMAgAOAskFA+x7q320HWu7UJACAA4CSQUA7G8808tnR"
+              "GAAAALxgEMh1CTAAAAB4eSEAAAAAXmIIAAAAgJcYAgAAAOAlhgAA6HsARNwIIAAASumRqwEc40YA"
+              "AQBQSj8mABwaGE+4GUAAAJTJU80fsgAIttTWzHBDgAAAKNPz5jQfbBEAbqmtN9wUIAAAyvSsOc0H"
+              "t1aq9ehXa+uOm4EJmgFAAACUwq3WpfnqePxrlYoxZw2MRU/XNrhawAluEBAAAH3tJ1KtB3sr15t5"
+              "FdlA/ci1QztoBgABAFAGd1qvh9dW2nb5hDnbftCgFgAEAEAZSv+wKc1X5lp1LPq9oZ32w4kGEAAC"
+              "AKAPxS9tS+PV0eD3Kyez2mj0X0O7VD2IgAAQAAD9JH6raaftseC/Kz/O7MUPupoAEAACAKB/xL/T"
+              "Vf03Vl7TJswCS4n1okVtdQsIlBwCAKDgbf7VzbTkHw0fqGwyCyuv16pj4W2DW40Z3Gi/PB5zM0sK"
+              "AQBQ1FI/NoMPGjO0zRbkY/EdldOxgXrwIZvYU0PbUxDUJqczGLCCsPcQCDsOgeiVAODee72yT9qU"
+              "RqVVaVbzewZGg6srZ2rVkeBjNpM1Wj1Uu/+Eqa23vu6Ym0+M98YHrZ87Pm2WrJ42ky8aZzPH8nfZ"
+              "t549YRbWp011kvvupa89atq6tBo9Xq1H62yp//FK3larN39iYCT8tOYQ24xWWt+gTkPrU3j33dYE"
+              "puavDKdsc23qicPNqWPN6SlbcufmsXVbA5iyNYCpBTafS7nnvvmD6XMQjdhn4JvWP1udbL7pVDT9"
+              "f89kDK7TYWOzAAAAAElFTkSuQmCC"
+          )
+
+          def seed_brand_cache(cache_path):
+              """Provide the real icon without contacting a CDN from pytest."""
+              path = Path(cache_path) / "integrations" / "hassio" / "icon.png"
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(BRAND_ICON)
 
           @pytest.fixture
           def mock_recorder_before_hass(recorder_db_url):
@@ -78,6 +202,7 @@ jobs:
               assert await async_setup_component(hass, "frontend", {})
               for domain in ("brands", "persistent_notification", "labs"):
                   assert await async_setup_component(hass, domain, {})
+              await hass.async_add_executor_job(seed_brand_cache, hass.config.cache_path("brands"))
               assert "frontend" in hass.config.components
               assert "recorder" in hass.config.components
               assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
@@ -87,7 +212,7 @@ jobs:
               out.mkdir(parents=True, exist_ok=True)
 
               # The bundled frontend uses the real local API and WebSocket.
-              # Only the Supervisor client is mocked by the existing Core fixtures.
+              # Supervisor is mocked by the existing fixtures; the brand icon is pre-cached.
               with patch("homeassistant.components.onboarding.async_is_onboarded", return_value=True):
                   async with async_playwright() as pw:
                       browser = await pw.chromium.launch()
@@ -96,9 +221,21 @@ jobs:
                       page.set_default_timeout(30000)
                       events = []
                       page.on("pageerror", lambda error: events.append({"kind": "pageerror", "message": str(error), "stack": error.stack}))
-                      page.on("console", lambda msg: events.append({"kind": "console", "message": msg.text, "location": msg.location}) if msg.type == "error" else None)
+                      def console_error(msg):
+                          if msg.type == "error":
+                              location = dict(msg.location)
+                              location["url"] = location.get("url", "").split("?")[0]
+                              events.append({"kind": "console", "message": msg.text, "location": location})
+                      page.on("console", console_error)
                       page.on("requestfailed", lambda req: events.append({"kind": "requestfailed", "url": req.url.split("?")[0], "failure": req.failure}))
-                      page.on("response", lambda res: events.append({"kind": "http", "status": res.status, "url": res.url.split("?")[0]}) if res.status >= 400 else None)
+                      brand_responses = []
+                      def observe_response(res):
+                          url = res.url.split("?")[0]
+                          if url == origin + "/api/brands/integration/hassio/icon.png":
+                              brand_responses.append(res)
+                          if res.status >= 400:
+                              events.append({"kind": "http", "status": res.status, "url": url})
+                      page.on("response", observe_response)
                       def observe_socket(ws):
                           commands = {}
                           def messages(payload):
@@ -209,6 +346,9 @@ jobs:
                           await screenshot("04-success")
                           supervisor_client.resolution.apply_suggestion.assert_called_once_with(suggestion_uuid)
                           assert not issue_registry.async_get_issue("hassio", issue_uuid.hex)
+                          successful_icons = [res for res in brand_responses if res.status == 200]
+                          assert successful_icons, "Expected real Brands API to serve the cached icon"
+                          assert await successful_icons[0].body() == BRAND_ICON
                       except Exception:
                           await screenshot("failure")
                           raise
@@ -217,6 +357,7 @@ jobs:
                           (out / "browser-errors.json").write_text(json.dumps(events, indent=2))
                           print("Browser diagnostics:", json.dumps(events), flush=True)
                           await browser.close()
+                      assert not events, events
           PY
           python -b -X dev -m pytest tests/components/hassio/test_app_removal_browser_ci.py -v --tb=short -rP -p no:sugar
       - name: Upload screenshots and browser errors
