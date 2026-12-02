@@ -71,7 +71,7 @@ jobs:
           ):
               issue_uuid, suggestion_uuid = app_removal_issue
               assert await async_setup_component(hass, "hassio", {})
-              assert await async_setup_component(hass, "config", {})
+              assert await async_setup_component(hass, "frontend", {})
               assert "frontend" in hass.config.components
               assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
               client = await hass_client()
