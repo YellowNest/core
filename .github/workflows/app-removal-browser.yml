@@ -55,6 +55,10 @@ jobs:
           from homeassistant.setup import async_setup_component
           from .test_repairs import app_removal_issue, fixture_supervisor_environ
 
+          @pytest.fixture
+          def mock_recorder_before_hass(recorder_db_url):
+              """Prepare the database before any fixture initializes hass."""
+
           @pytest.mark.parametrize("all_setup_requests", [{"include_addons": True}], indirect=True)
           @pytest.mark.usefixtures("all_setup_requests", "fixture_supervisor_environ")
           @pytest.mark.parametrize(
