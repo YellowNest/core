@@ -102,6 +102,7 @@
       "fix_flow": {
         "abort": {
           "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
+          "app_removal_unavailable": "This app removal is no longer available or is already in progress. Reopen the repair if it is still listed.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
@@ -124,6 +125,7 @@
       "fix_flow": {
         "abort": {
           "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
+          "app_removal_unavailable": "This app removal is no longer available or is already in progress. Reopen the repair if it is still listed.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
@@ -150,6 +152,7 @@
       "fix_flow": {
         "abort": {
           "app_removal_cancelled": "The app was not uninstalled. You can return to this repair later.",
+          "app_removal_unavailable": "This app removal is no longer available or is already in progress. Reopen the repair if it is still listed.",
           "apply_suggestion_fail": "Could not uninstall the app. Check the Supervisor logs for more details."
         },
         "step": {
