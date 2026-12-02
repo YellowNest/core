@@ -25,7 +25,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bluez ffmpeg libturbojpeg0 libxml2-utils
+          sudo apt-get install -y bluez ffmpeg libturbojpeg libxml2-utils
       - name: Install Core and browser test dependencies
         run: |
           uv venv --python 3.14.10 .venv
