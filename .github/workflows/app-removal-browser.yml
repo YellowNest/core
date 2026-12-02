@@ -127,7 +127,7 @@ jobs:
                           await screenshot("02-cancelled")
                           supervisor_client.resolution.apply_suggestion.assert_not_called()
                           assert issue_registry.async_get_issue("hassio", issue_uuid.hex)
-                          await dialog.locator("ha-icon-button[data-dialog=close]").click()
+                          await dialog.locator("ha-icon-button[data-dialog=close]:visible").click()
                           await expect(dialog.locator("step-flow-abort")).to_have_count(0)
 
                           # Choosing uninstall only opens confirmation.
@@ -145,7 +145,7 @@ jobs:
 
                           # Close confirmation and verify a stale submission cannot execute.
                           async with page.expect_response(api_response("DELETE")) as response:
-                              await dialog.locator("ha-icon-button[data-dialog=close]").click()
+                              await dialog.locator("ha-icon-button[data-dialog=close]:visible").click()
                           assert (await response.value).ok
                           stale = await client.post(f"/api/repairs/issues/fix/{step['flow_id']}", json={})
                           assert stale.status == 404
