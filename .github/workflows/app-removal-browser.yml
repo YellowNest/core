@@ -92,6 +92,21 @@ jobs:
                       page.on("console", lambda msg: events.append({"kind": "console", "message": msg.text, "location": msg.location}) if msg.type == "error" else None)
                       page.on("requestfailed", lambda req: events.append({"kind": "requestfailed", "url": req.url.split("?")[0], "failure": req.failure}))
                       page.on("response", lambda res: events.append({"kind": "http", "status": res.status, "url": res.url.split("?")[0]}) if res.status >= 400 else None)
+                      def observe_socket(ws):
+                          commands = {}
+                          def sent(payload):
+                              if isinstance(payload, str):
+                                  msg = json.loads(payload)
+                                  if "id" in msg:
+                                      commands[msg["id"]] = msg.get("type")
+                          def received(payload):
+                              if isinstance(payload, str):
+                                  msg = json.loads(payload)
+                                  if msg.get("type") == "result" and msg.get("success") is False:
+                                      events.append({"kind": "ws-error", "command": commands.get(msg.get("id")), "code": msg.get("error", {}).get("code")})
+                          ws.on("framesent", sent)
+                          ws.on("framereceived", received)
+                      page.on("websocket", observe_socket)
                       await context.add_init_script("""
                         window.__repairDiagnostics = [];
                         window.addEventListener('unhandledrejection', event => {
@@ -118,7 +133,7 @@ jobs:
                       async def screenshot(name):
                           await page.screenshot(path=str(out / (name + ".png")), animations="disabled")
                       def api_response(method):
-                          return lambda response: "/api/repairs/issues/fix" in response.url and response.request.method == method
+                          return lambda response: "/api/repairs/issues/fix/" in response.url and response.request.method == method
                       try:
                           await page.goto(origin + "/config/repairs", wait_until="domcontentloaded")
                           issue = page.locator("ha-config-repairs ha-list-item-button").filter(has_text=title)
