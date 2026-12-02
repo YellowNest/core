@@ -1,0 +1,174 @@
+name: App removal synchronization diagnostics
+on:
+  push:
+    branches:
+      - ci/hassio-app-removal-sync
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synchronization:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      HASS_CI: "1"
+      PYTHONASYNCIODEBUG: "1"
+      UV_CONCURRENT_BUILDS: "2"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Apply exact verified files to pinned upstream dev
+        run: |
+          set -euo pipefail
+          candidate=$(git rev-parse HEAD)
+          git fetch --no-tags --depth=1 https://github.com/home-assistant/core.git a0a54b992295ce5b99cddeaed1fcaae0b87dd58c
+          test "$(git rev-parse FETCH_HEAD)" = "a0a54b992295ce5b99cddeaed1fcaae0b87dd58c"
+          git checkout --detach FETCH_HEAD
+          test "$(git hash-object homeassistant/components/hassio/repairs.py)" = "eae9d6de7463bf40e656b0f73c80ca191f7b6cae"
+          test "$(git hash-object homeassistant/components/hassio/strings.json)" = "1dc2cfe765a9e2dc9723c30ca0734bdb1d594011"
+          test "$(git hash-object tests/components/hassio/test_repairs.py)" = "2bfb813cafaf2f525694c738b77ae14d081dc8b6"
+          git restore --source="$candidate" -- homeassistant/components/hassio/repairs.py homeassistant/components/hassio/strings.json tests/components/hassio/test_repairs.py
+          test "$(git hash-object homeassistant/components/hassio/repairs.py)" = "c2718719e8615eb14bf4e795d9cafbe9fe700464"
+          test "$(git hash-object homeassistant/components/hassio/strings.json)" = "458488ebccb385231583f22ce15c593943483dbe"
+          test "$(git hash-object tests/components/hassio/test_repairs.py)" = "c3d54cbb4b87472d4e70ef3483860da1e54c76ea"
+          git diff --stat
+          cat homeassistant/components/frontend/manifest.json
+      - uses: ./.github/actions/setup-uv-python
+        with:
+          python-version: "3.14.10"
+          uv-version: "0.13.10"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bluez ffmpeg libturbojpeg0 libxml2-utils
+      - name: Install test dependencies
+        run: |
+          uv venv --python 3.14.10 .venv
+          source .venv/bin/activate
+          uv pip install -e . -e packages/hassfest -e packages/pytest-homeassistant -r requirements_test.txt -r requirements_all.txt colorlog --config-settings editable_mode=compat
+      - name: Lint and format
+        run: |
+          source .venv/bin/activate
+          python -m ruff check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
+          python -m ruff format --check homeassistant/components/hassio/repairs.py tests/components/hassio/test_repairs.py
+      - name: Validate repair translations
+        run: |
+          source .venv/bin/activate
+          python -m script.hassfest --action validate --integration-path homeassistant/components/hassio --plugins translations
+      - name: Generate translations
+        run: |
+          source .venv/bin/activate
+          python -m script.translations develop --all
+      - name: Exercise stale refresh and shared suggestion synchronization
+        run: |
+          source .venv/bin/activate
+          cat > tests/components/hassio/test_app_removal_sync_ci.py <<'PY'
+          """Isolate stale repair state after Supervisor accepted an uninstall."""
+          
+          from unittest.mock import AsyncMock
+          from uuid import UUID, uuid4
+          
+          from aiohasupervisor import SupervisorError
+          from aiohasupervisor.models import ContextType, Issue, IssueType, Suggestion, SuggestionType
+          import pytest
+          
+          from homeassistant.components.hassio import DOMAIN
+          from homeassistant.components.hassio.coordinator import get_issues_info
+          from homeassistant.components.repairs.const import DATA_REPAIRS
+          from homeassistant.core import HomeAssistant
+          from homeassistant.data_entry_flow import FlowResultType
+          from homeassistant.helpers import issue_registry as ir
+          from homeassistant.setup import async_setup_component
+          
+          from .test_repairs import fixture_supervisor_environ
+          from .test_issues import mock_resolution_info
+          
+          
+          @pytest.mark.parametrize("all_setup_requests", [{"include_addons": True}], indirect=True)
+          @pytest.mark.usefixtures("all_setup_requests", "fixture_supervisor_environ")
+          @pytest.mark.parametrize("scenario", ["stale-refresh", "shared-suggestion"])
+          async def test_consumed_removal_suggestion(
+              hass: HomeAssistant,
+              supervisor_client: AsyncMock,
+              issue_registry: ir.IssueRegistry,
+              scenario: str,
+          ) -> None:
+              """A consumed Supervisor suggestion must not execute a second uninstall."""
+              first_id, second_id, suggestion_id = uuid4(), uuid4(), uuid4()
+              suggestion = Suggestion(
+                  type=SuggestionType.EXECUTE_REMOVE,
+                  context=ContextType.ADDON,
+                  reference="test",
+                  uuid=suggestion_id,
+                  auto=False,
+                  reference_extra=None,
+              )
+              issues = [Issue(
+                  type=IssueType.DETACHED_ADDON_REMOVED,
+                  context=ContextType.ADDON,
+                  reference="test",
+                  uuid=first_id,
+                  reference_extra=None,
+              )]
+              mapping = {first_id: [suggestion]}
+              if scenario == "shared-suggestion":
+                  issues.append(Issue(
+                      type=IssueType.DEPRECATED_ARCH_ADDON,
+                      context=ContextType.ADDON,
+                      reference="test",
+                      uuid=second_id,
+                      reference_extra=None,
+                  ))
+                  mapping[second_id] = [suggestion]
+              mock_resolution_info(supervisor_client, issues=issues, suggestions_by_issue=mapping)
+              applied = set()
+          
+              async def apply_suggestion(uuid: UUID) -> None:
+                  # Model Supervisor's UUID lookup and removal on successful fixup.
+                  if uuid in applied:
+                      raise SupervisorError("Suggestion no longer exists")
+                  assert uuid == suggestion_id
+                  applied.add(uuid)
+          
+              apply = supervisor_client.resolution.apply_suggestion
+              apply.side_effect = apply_suggestion
+              assert await async_setup_component(hass, DOMAIN, {})
+              coordinator = get_issues_info(hass)
+              assert coordinator is not None
+              manager = hass.data[DATA_REPAIRS].flow_manager
+          
+              async def open_confirmation(issue_uuid: UUID) -> str:
+                  menu = await manager.async_init(DOMAIN, context={"issue_id": issue_uuid.hex})
+                  assert menu["type"] is FlowResultType.MENU
+                  result = await manager.async_configure(
+                      menu["flow_id"], {"next_step_id": "addon_execute_remove"}
+                  )
+                  assert result["type"] is FlowResultType.FORM
+                  return result["flow_id"]
+          
+              first = await open_confirmation(first_id)
+              second = await open_confirmation(second_id if scenario == "shared-suggestion" else first_id)
+              assert apply.await_count == 0
+              result = await manager.async_configure(first, {})
+              assert result["type"] is FlowResultType.CREATE_ENTRY
+              assert applied == {suggestion_id}
+              assert issue_registry.async_get_issue(DOMAIN, first_id.hex) is None
+          
+              if scenario == "stale-refresh":
+                  # Deliberately replay an outdated Supervisor snapshot.
+                  await coordinator.async_refresh()
+                  assert issue_registry.async_get_issue(DOMAIN, first_id.hex) is not None
+              else:
+                  assert issue_registry.async_get_issue(DOMAIN, second_id.hex) is not None
+          
+              result = await manager.async_configure(second, {})
+              print(f"scenario={scenario} result={result['type']} reason={result.get('reason')} "
+                    f"requests={apply.await_count} executed={len(applied)}", flush=True)
+              assert result["type"] is FlowResultType.ABORT
+              assert applied == {suggestion_id}
+              # Diagnostic: Core should reject a stale confirmation without redispatch.
+              apply.assert_awaited_once_with(suggestion_id)
+          PY
+          python -m py_compile tests/components/hassio/test_app_removal_sync_ci.py
+          python -b -X dev -m pytest tests/components/hassio/test_app_removal_sync_ci.py -v --tb=short -rA -p no:sugar
